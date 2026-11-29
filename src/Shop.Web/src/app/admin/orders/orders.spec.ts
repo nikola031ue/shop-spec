@@ -78,4 +78,26 @@ describe('AdminOrders', () => {
     expect(el.querySelector('table.unmatched')?.textContent).toContain('10.99');
     http.verify();
   });
+
+  it('says why each transfer paid no order (spec 005 FR-007)', async () => {
+    const reasons = ['amount', 'account', 'late', 'duplicate', 'unknown'];
+    const fixture = TestBed.createComponent(AdminOrders);
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne((r) => r.url === '/api/admin/orders').flush({ ...page, orders: [], total: 0 });
+    http.expectOne((r) => r.url === '/api/admin/payments').flush({
+      payments: reasons.map((reason, i) => ({
+        tx: `0x${i}`, logIndex: 0, block: 8, blockTime: '2026-11-24T09:31:00Z', from: '0x1234', to: '0xabc',
+        valueBaseUnits: '11000000', orderReference: null, reason, explorerUrl: `https://sepolia.etherscan.io/tx/0x${i}`,
+      })),
+      page: 1, pageSize: 20, total: reasons.length,
+    });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    fixture.detectChanges();
+
+    const rows = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('table.unmatched tbody tr'));
+    expect(rows.map((r) => r.querySelectorAll('td')[3].textContent)).toEqual([
+      'Wrong amount', 'Unknown account', 'After the order expired', 'Order already paid', 'No matching order',
+    ]);
+  });
 });

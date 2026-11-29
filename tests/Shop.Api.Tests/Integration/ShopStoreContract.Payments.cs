@@ -118,6 +118,25 @@ public abstract partial class ShopStoreContract
         Assert.Equal(4, (await Store.GetItemAsync(shirt.Id, Ct))!.Stock);
     }
 
+    /// <summary>SC-004: what counts is when the payment settled, not when the platform heard of it.</summary>
+    [Fact]
+    public async Task ATransferInTimePaysHoweverLateItIsReceived()
+    {
+        var shirt = await AddItemAsync("Shirt", 5, 1100);
+        var order = await PlaceAsync(shirt);
+        var transfer = Transfer(order, blockTime: Deadline);
+
+        // Past the deadline the order waits while the chain wasn't read that far (FR-011).
+        Assert.Equal(0, await Store.ExpireDueOrdersAsync(Deadline.AddHours(1), 100, Ct));
+        Assert.Equal(TransferOutcome.Paid, await Store.RecordTransferAsync(transfer, Deadline.AddHours(1), Ct));
+        await ProgressAsync(Deadline.AddMinutes(50));
+        Assert.Equal(0, await Store.ExpireDueOrdersAsync(Deadline.AddHours(1), 100, Ct));
+
+        Assert.Equal(OrderStatus.Paid, (await Store.GetOrderAsync(order.Reference, Ct))!.Status);
+        Assert.Equal(4, (await Store.GetItemAsync(shirt.Id, Ct))!.Stock);
+        Assert.Empty((await Store.ListPaymentsAsync(true, 1, 20, Ct)).Items);
+    }
+
     [Fact]
     public async Task WrongTransfersAreRecordedWithTheirReason()
     {

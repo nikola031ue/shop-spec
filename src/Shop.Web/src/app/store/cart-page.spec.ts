@@ -55,6 +55,7 @@ describe('CartPage checkout with MetaMask (spec 005 FR-002a, FR-005a)', () => {
     expect(el.textContent).toContain(BUYER);
 
     (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
     const req = http.expectOne('/api/orders');
     expect(req.request.body).toEqual({ lines: [{ itemId: 'a', quantity: 1, unitPriceCents: 1100 }], payingAccount: BUYER });
     req.flush({ reference: 'X7P33M3JT0' }, { status: 201, statusText: 'Created' });
@@ -70,6 +71,7 @@ describe('CartPage checkout with MetaMask (spec 005 FR-002a, FR-005a)', () => {
     await settle(fixture);
 
     (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
     http.expectOne('/api/orders').flush(
       { title: 'This account already has order AAAAAAAAAA waiting for payment.', reason: 'waitingOrder', reference: 'AAAAAAAAAA' },
       { status: 409, statusText: 'Conflict' },
@@ -80,6 +82,46 @@ describe('CartPage checkout with MetaMask (spec 005 FR-002a, FR-005a)', () => {
     expect(alert.textContent).toContain('already has order AAAAAAAAAA');
     expect(alert.querySelector('a')?.getAttribute('href')).toBe('/orders/AAAAAAAAAA');
     expect(TestBed.inject(Cart).lines()).toHaveLength(1);
+  });
+
+  it('places no order for the account shown before a switch in MetaMask, and shows the new one', async () => {
+    const other = '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed';
+    let account = BUYER;
+    const { fixture, el } = setup({ request: async () => [account] });
+    (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    account = other;
+    (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
+    http.expectNone('/api/orders');
+    expect(el.querySelector('[role=status]')?.textContent).toContain(`now on account ${other}`);
+    expect(el.querySelector('p .mono')?.textContent).toBe(other);
+
+    (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
+    expect(http.expectOne('/api/orders').request.body.payingAccount).toBe(other);
+  });
+
+  it('says so when MetaMask rejects the question for the account at checkout', async () => {
+    let reject = false;
+    const { fixture, el } = setup({
+      request: async () => {
+        if (reject) {
+          throw { code: 4001, message: 'User rejected the request.' };
+        }
+        return [BUYER];
+      },
+    });
+    (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    reject = true;
+    (el.querySelector('button.checkout') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('rejected in MetaMask');
+    http.expectNone('/api/orders');
   });
 
   it('asks for MetaMask when it is missing', async () => {

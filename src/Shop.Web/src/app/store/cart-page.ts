@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { formatCents, problemMessage } from '../shared/api';
+import { sameAddress } from '../shared/eip1193';
 import { Cart } from './cart';
 import { correctCart, orderProblems } from './problems';
 import { ShopApi } from './shop-api';
@@ -106,8 +107,8 @@ export class CartPage {
   }
 
   protected async checkout(): Promise<void> {
-    const account = this.wallet.account();
-    if (!account) {
+    const shown = this.wallet.account();
+    if (!shown) {
       return this.connect();
     }
     this.busy.set(true);
@@ -116,6 +117,11 @@ export class CartPage {
     this.waitingOrder.set('');
     const lines = this.cart.lines();
     try {
+      const account = await this.wallet.connect();
+      if (!sameAddress(account, shown)) {
+        this.notice.set(`MetaMask is now on account ${account}. Nothing was ordered: check the paying account and place the order again.`);
+        return;
+      }
       const order = await this.api.placeOrder(
         lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity, unitPriceCents: l.unitPriceCents })),
         account,
@@ -133,7 +139,7 @@ export class CartPage {
         if (e instanceof HttpErrorResponse && e.error?.reason === 'waitingOrder' && typeof e.error.reference === 'string') {
           this.waitingOrder.set(e.error.reference);
         }
-        this.error.set(problemMessage(e));
+        this.error.set(e instanceof HttpErrorResponse ? problemMessage(e) : walletMessage(e));
       }
     } finally {
       this.busy.set(false);

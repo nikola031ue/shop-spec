@@ -35,7 +35,10 @@ export class Wallet {
     return this.ethereum;
   }
 
-  /** Asks MetaMask for an account (`eth_requestAccounts`). */
+  /**
+   * Asks MetaMask for the account selected now (`eth_requestAccounts`; no prompt once allowed). Ask
+   * again before every order or transaction: the buyer may have switched accounts since.
+   */
   async connect(): Promise<string> {
     const accounts = (await this.provider.request({ method: 'eth_requestAccounts' })) as string[];
     if (!Array.isArray(accounts) || accounts.length === 0) {
