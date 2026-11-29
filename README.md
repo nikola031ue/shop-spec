@@ -3,14 +3,16 @@
 The ShopHub shop application (Requirements 2.1–2.3): one web app per shop, deployed by
 [shop-operator](https://github.com/nikola031ue/shop-operator-spec) for every `Shop` resource.
 
-- **Customers** search items, fill a cart and place orders. An order waits for payment
-  (`PendingPayment`); payment is spec 005.
-- **The admin** signs in, manages items (name, stock, price) and lists orders.
+- **Customers** search items, fill a cart and place orders, then pay in mUSDT on Ethereum
+  Sepolia with MetaMask (since 0.3.0, [Payments](#payments)).
+- **The admin** signs in, manages items (name, stock, price), and lists orders, their
+  payments and the transfers that match no order.
 - **One image** holds the .NET 10 API and the Angular app, and runs on either database the operator
   provides: PostgreSQL (CloudNativePG, `database: standard`) or Redis (`database: light`).
 
 Specification, plan and contracts: `shophub-specs/specs/003-shop-app` (HTTP API:
-`contracts/http-api.md`, data model: `data-model.md`).
+`contracts/http-api.md`, data model: `data-model.md`). Payments: `specs/005-crypto-payments`
+(`contracts/shop-api.md`, `contracts/shop-internal-api.md`).
 
 ## Settings
 
@@ -28,10 +30,42 @@ appear in responses or logs.
 | `REDIS_PASSWORD` | with `REDIS_URL` | Redis password (operator Secret `<shop>-redis-auth`; after the operator recovers a deleted Secret, `<shop>-redis-auth-<n>`, see the Redis resource's `redisSecret.name`) |
 | `TRUSTED_PROXY_HOST` | – | DNS name of the entry point's pods (shop-operator 0.3.0+ sets `traefik-proxies.traefik.svc.cluster.local`). See [Client address](#client-address) |
 | `ORDER_RATE_LIMIT_PER_MINUTE` | – | Orders per minute per client address; default 10 |
+| `TOKEN_ADDRESS` | – | mUSDT contract. Unset: checkout is refused (409 `paymentsUnavailable`) |
+| `CHAIN_ID` | – | Chain the storefront asks MetaMask for; default 11155111 (Sepolia) |
+| `EXPLORER_TX_URL` | – | https prefix of transaction links; default `https://sepolia.etherscan.io/tx/` |
+| `ORDER_PAYMENT_MINUTES` | – | Payment window of an order; default 30 (1–1440) |
+| `INTERNAL_TOKEN` | – | Bearer token of the internal API, at least 32 characters (operator Secret `<shop>-internal`, key `token`). Unset: no internal API |
+| `INTERNAL_PORT` | – | Port of the internal API; default 8081; must differ from the public port |
 
 Missing or invalid settings stop the start with a message that names the variable, never its
 value. Until the database answers, the app does not open port 80, so the operator's readiness
 probe waits.
+
+## Payments
+
+Since 0.3.0. The app never talks to a blockchain node: the browser sends the payment with MetaMask,
+and shop-operator reads the chain and delivers what it finds to the internal API.
+
+- **Checkout** needs the paying account. An account can have one order waiting per shop; a second
+  checkout is refused (409 `waitingOrder`, with the waiting order's reference).
+- **Matching**: a transfer pays the account's waiting order when it goes to the order's address,
+  has exactly the order's total, and its block time is not before the order or after its deadline.
+  Any other transfer changes no order and is listed for the admin with a reason: `amount`,
+  `account`, `late`, `duplicate` or `unknown`. There are no refunds or partial payments.
+- **Expiry**: an unpaid order becomes `Expired` only after the chain was read past its deadline.
+  Its stock comes back exactly once. While the chain is being read this takes up to 3 minutes
+  after the deadline, because 6 confirmations, the operator's poll and the expiry job add up
+  (spec 005 DEV-1).
+- **Get test mUSDT** mints 1,000 mUSDT to the connected account. The token has no value.
+
+**Internal API** (`INTERNAL_PORT`, for shop-operator only): `POST /internal/chain` takes confirmed
+transfers and how far the chain was read, and is safe to repeat;
+`GET /internal/wallets/{address}/waiting` counts the orders still waiting on an address. Both need
+the bearer token and answer 404 on the public port; that listener serves nothing else. The
+NetworkPolicy the operator creates admits the port only from the operator's pods.
+
+> ⚠️ **Do not paste `INTERNAL_TOKEN` anywhere**: whoever has it and reaches the port can report
+> payments that never happened.
 
 ## Client address
 
@@ -83,8 +117,8 @@ Sessions:
 
 - Prices and totals always come from the shop's item records. The price the customer saw is only
   compared: if it changed, the order is refused (409) and the cart shows the difference.
-- Stock goes down when the order is placed, in the same step that stores it. It is not given back
-  for unpaid orders yet (spec 005).
+- Stock goes down when the order is placed, in the same step that stores it. It comes back
+  when an unpaid order expires ([Payments](#payments)), except for items deleted since.
 - At most 50 lines and 1,000 pieces per item per order. Order placement is limited per client address
   (`ORDER_RATE_LIMIT_PER_MINUTE`), with 429 and `Retry-After` beyond it.
 
@@ -133,11 +167,12 @@ dotnet format Shop.slnx --verify-no-changes
 
 ```text
 src/Shop.Api/        .NET 10 minimal API
-  Endpoints/         Public.cs (storefront), Admin.cs, OrderRateLimit.cs
+  Endpoints/         Public.cs (storefront), Admin.cs, Internal.cs (operator), OrderRateLimit.cs
+  Payments/          the expiry job
   Auth/              admin sign-in, lockout, session version, Data-Protection keys in the store
-  Domain/            items, orders, admin rules
+  Domain/            items, orders, payment matching, admin rules
   Storage/           IShopStore + Postgres/ (SQL scripts) + Redis/ (Lua scripts)
-src/Shop.Web/        Angular app: store/ (storefront, cart), admin/ (items, orders, password)
+src/Shop.Web/        Angular app: store/ (storefront, cart, order page, MetaMask), admin/ (items, orders, password)
 tests/Shop.Api.Tests/ unit + Testcontainers integration tests
 ```
 
