@@ -183,14 +183,14 @@ public abstract partial class ApiContract
     }
 
     /// <summary>An app on real Kestrel listeners: (public port, internal port).</summary>
-    private async Task<(ShopApp App, HttpClient Public, HttpClient Internal)> KestrelAppAsync()
+    private async Task<(ShopApp App, HttpClient Public, HttpClient Internal)> KestrelAppAsync(Action<IServiceCollection>? services = null)
     {
         var (publicPort, internalPort) = (FreePort(), FreePort());
         var env = await FreshEnvAsync();
         env["INTERNAL_TOKEN"] = InternalToken;
         env["HTTP_PORTS"] = publicPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         env["INTERNAL_PORT"] = internalPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var app = new ShopApp(env);
+        var app = new ShopApp(env) { ReplaceServices = services };
         app.UseKestrel();
         app.StartServer();
         return (app,
@@ -320,4 +320,116 @@ public abstract partial class ApiContract
             Assert.Equal(0, (await r.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("waiting").GetInt64());
         }
     }
+
+    [Fact]
+    public async Task DuplicateAndLateTransfersAreDeliveredButPayNothing()
+    {
+        var (app, pub, internalClient) = await KestrelAppAsync();
+        await using var _app = app;
+        using var _pub = pub;
+        using var _int = internalClient;
+        var store = app.Services.GetRequiredService<IShopStore>();
+        var shirt = (await store.CreateItemAsync(Guid.CreateVersion7(), new ItemDraft("Shirt", 5, 1100), DateTimeOffset.UtcNow, Ct)).Item!;
+        var block = 7000000;
+        async Task<PublicOrderJson> PlaceAsync()
+        {
+            using var response = await CheckoutAsync(pub, TestAccounts.New(), new { itemId = shirt.Id, quantity = 1, unitPriceCents = 1100 });
+            return (await response.Content.ReadFromJsonAsync<PublicOrderJson>(Ct))!;
+        }
+
+        async Task<string> DeliverAsync(PublicOrderJson order, DateTimeOffset blockTime)
+        {
+            block++;
+            var transfer = new { tx = "0x" + block.ToString("x64", System.Globalization.CultureInfo.InvariantCulture), logIndex = 0, block, blockTime, from = order.PayingAccount, to = Wallet, value = order.TotalBaseUnits };
+            using var r = await internalClient.SendAsync(Internal(HttpMethod.Post, "/internal/chain", Heartbeat(Wallet, block, blockTime, transfer)), Ct);
+            Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+            return transfer.tx;
+        }
+
+        var paid = await PlaceAsync();
+        var waiting = await PlaceAsync();
+        var expired = await PlaceAsync();
+        var payment = await DeliverAsync(paid, paid.CreatedAt.AddSeconds(30));
+        var duplicate = await DeliverAsync(paid, paid.CreatedAt.AddSeconds(60));
+        Assert.Equal(1, (await store.ListPaymentsAsync(true, 1, 20, Ct)).Total);
+
+        // Late while the order still waits, then late once it is expired.
+        var lateWaiting = await DeliverAsync(waiting, waiting.Deadline.AddSeconds(1));
+        await DeliverAsync(expired, expired.Deadline.AddSeconds(30));
+        Assert.Equal(2, await store.ExpireDueOrdersAsync(expired.Deadline.AddMinutes(1), 100, Ct));
+        var lateExpired = await DeliverAsync(expired, expired.Deadline.AddSeconds(40));
+
+        var unmatched = (await store.ListPaymentsAsync(true, 1, 20, Ct)).Items.ToDictionary(p => p.Tx, p => p.UnmatchedReason);
+        Assert.Equal(UnmatchedReason.Duplicate, unmatched[duplicate]);
+        Assert.Equal(UnmatchedReason.Late, unmatched[lateWaiting]);
+        Assert.Equal(UnmatchedReason.Late, unmatched[lateExpired]);
+        Assert.DoesNotContain(payment, unmatched.Keys);
+        async Task<PublicOrderJson> ReadAsync(PublicOrderJson o) => (await pub.GetFromJsonAsync<PublicOrderJson>($"/api/orders/{o.Reference}", Ct))!;
+        Assert.Equal(("Paid", payment), ((await ReadAsync(paid)).Status, (await ReadAsync(paid)).Payment!.Tx));
+        Assert.Equal("Expired", (await ReadAsync(waiting)).Status);
+        Assert.Equal("Expired", (await ReadAsync(expired)).Status);
+        Assert.Equal(4, (await store.GetItemAsync(shirt.Id, Ct))!.Stock); // only the paid order keeps its piece
+    }
+
+    /// <summary>
+    /// A transfer that can't be stored must not be hidden behind chain progress: the order would expire
+    /// although it was paid, and the operator must deliver the same range again.
+    /// </summary>
+    [Fact]
+    public async Task ProgressIsStoredOnlyAfterEveryTransfer()
+    {
+        var failing = true;
+        var (app, pub, internalClient) = await KestrelAppAsync(services =>
+        {
+            var real = services.Last(d => d.ServiceType == typeof(IShopStore)).ImplementationFactory!;
+            services.AddSingleton(sp => FailingStore.Wrap((IShopStore)real(sp), () => failing));
+        });
+        await using var _app = app;
+        using var _pub = pub;
+        using var _int = internalClient;
+        var store = app.Services.GetRequiredService<IShopStore>();
+        var shirt = (await store.CreateItemAsync(Guid.CreateVersion7(), new ItemDraft("Shirt", 5, 1100), DateTimeOffset.UtcNow, Ct)).Item!;
+        using var placedResponse = await CheckoutAsync(pub, TestAccounts.New(), new { itemId = shirt.Id, quantity = 1, unitPriceCents = 1100 });
+        var placed = (await placedResponse.Content.ReadFromJsonAsync<PublicOrderJson>(Ct))!;
+        var blockTime = placed.Deadline.AddSeconds(-1);
+        var delivery = Heartbeat(Wallet, 7000010, placed.Deadline.AddMinutes(1),
+            new { tx = "0x" + new string('c', 64), logIndex = 0, block = 7000004, blockTime, from = placed.PayingAccount, to = Wallet, value = placed.TotalBaseUnits });
+
+        using (var r = await internalClient.SendAsync(Internal(HttpMethod.Post, "/internal/chain", delivery), Ct))
+        {
+            Assert.Equal(HttpStatusCode.InternalServerError, r.StatusCode);
+        }
+
+        Assert.Null(await store.GetChainProgressAsync(Wallet, Ct));
+        Assert.Equal(0, await store.ExpireDueOrdersAsync(placed.Deadline.AddMinutes(2), 100, Ct));
+
+        failing = false;
+        using (var r = await internalClient.SendAsync(Internal(HttpMethod.Post, "/internal/chain", delivery), Ct))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+        }
+
+        Assert.Equal("Paid", (await pub.GetFromJsonAsync<PublicOrderJson>($"/api/orders/{placed.Reference}", Ct))!.Status);
+        Assert.Equal(7000010, (await store.GetChainProgressAsync(Wallet, Ct))!.SeenThroughBlock);
+    }
+}
+
+/// <summary>The real store, except that storing a transfer fails while asked to.</summary>
+public class FailingStore : System.Reflection.DispatchProxy
+{
+    private IShopStore _real = null!;
+    private Func<bool> _failing = null!;
+
+    public static IShopStore Wrap(IShopStore real, Func<bool> failing)
+    {
+        var proxy = Create<IShopStore, FailingStore>();
+        ((FailingStore)(object)proxy)._real = real;
+        ((FailingStore)(object)proxy)._failing = failing;
+        return proxy;
+    }
+
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args) =>
+        targetMethod!.Name == nameof(IShopStore.RecordTransferAsync) && _failing()
+            ? Task.FromException<TransferOutcome>(new InvalidOperationException("The store failed (test)."))
+            : targetMethod.Invoke(_real, args);
 }

@@ -48,7 +48,7 @@ export const POLL_MS = 5000;
               <p class="notice" role="status">Payment sent, confirming (about a minute).
                 @if (explorer()) { <a [href]="explorer() + tx" target="_blank" rel="noopener noreferrer">View the transaction</a> }
               </p>
-            } @else if (o.payingAccount) {
+            } @else if (o.payingAccount && !overdue()) {
               <button type="button" class="pay" [disabled]="busy()" (click)="pay()">Pay with MetaMask</button>
               <button type="button" class="secondary mint" [disabled]="busy()" (click)="mint()">Get test mUSDT</button>
               <p class="muted">Only gas is paid in Sepolia ETH; the price is paid in mUSDT.</p>
@@ -91,6 +91,12 @@ export class OrderPage implements OnInit {
       default:
         return this.pendingTx() ? 'Payment sent, confirming' : 'Waiting for payment';
     }
+  });
+
+  /** Past the deadline a payment would only be recorded as late, so none is offered. */
+  protected readonly overdue = computed(() => {
+    const o = this.order();
+    return o !== null && Date.parse(o.deadline) <= this.now();
   });
 
   protected readonly timeLeft = computed(() => {
@@ -154,7 +160,7 @@ export class OrderPage implements OnInit {
       return;
     }
     await this.withWallet(async (token, chainId) => {
-      const account = this.wallet.account() ?? (await this.wallet.connect());
+      const account = await this.wallet.connect();
       await this.wallet.ensureChain(chainId);
       if (!sameAddress(account, order.payingAccount)) {
         this.error.set(`Pay from the account that placed this order (${order.payingAccount}): switch accounts in MetaMask.`);
@@ -170,6 +176,11 @@ export class OrderPage implements OnInit {
         this.error.set('This account has no Sepolia ETH for gas. Get some from a Sepolia faucet.');
         return;
       }
+      this.now.set(Date.now()); // MetaMask's questions above may have taken a while
+      if (this.overdue()) {
+        this.error.set('The time to pay this order is over; nothing was sent.');
+        return;
+      }
       const tx = await this.wallet.transfer(token, account, order.walletAddress, amount);
       writeStorage(paymentKey(order.reference), tx);
       this.pendingTx.set(tx);
@@ -179,7 +190,7 @@ export class OrderPage implements OnInit {
   /** FR-017: mint 1,000 test mUSDT to the connected account. */
   protected async mint(): Promise<void> {
     await this.withWallet(async (token, chainId, mintPerCall) => {
-      const account = this.wallet.account() ?? (await this.wallet.connect());
+      const account = await this.wallet.connect();
       await this.wallet.ensureChain(chainId);
       const tx = await this.wallet.mint(token, account, BigInt(mintPerCall));
       this.notice.set(`Minting ${formatBaseUnits(BigInt(mintPerCall))} test mUSDT to ${account} (transaction ${tx}).`);

@@ -158,6 +158,62 @@ describe('OrderPage (spec 005 US1)', () => {
     expect(metamask!.sent()).toEqual([]);
   });
 
+  it('pays after the buyer switches to the right account, without a reload', async () => {
+    metamask!.account = SHOP.toLowerCase();
+    const { fixture, el } = await open();
+    click(el, 'button.pay');
+    await settle(fixture);
+    expect(metamask!.sent()).toEqual([]);
+
+    metamask!.account = BUYER.toLowerCase();
+    click(el, 'button.pay');
+    await settle(fixture);
+
+    expect(metamask!.sent()).toEqual([{ from: BUYER.toLowerCase(), to: TOKEN, data: encodeTransfer(SHOP, 11_000_000n) }]);
+  });
+
+  it('mints to the account selected now', async () => {
+    const { fixture, el } = await open();
+    click(el, 'button.mint');
+    await settle(fixture);
+
+    metamask!.account = SHOP.toLowerCase();
+    click(el, 'button.mint');
+    await settle(fixture);
+
+    expect(metamask!.sent().map((t) => t.from)).toEqual([BUYER.toLowerCase(), SHOP.toLowerCase()]);
+  });
+
+  it('offers no payment once the deadline has passed, while the order still waits', async () => {
+    const { el } = await open(order({ deadline: new Date(Date.now() - 1000).toISOString() }));
+
+    expect(el.textContent).toContain('The time to pay is over');
+    expect(el.querySelector('button.pay')).toBeNull();
+    expect(el.querySelector('button.mint')).toBeNull();
+  });
+
+  it('sends nothing when the deadline passes while MetaMask is asking', async () => {
+    const deadline = Date.now() + 60_000;
+    const { fixture, el } = await open(order({ deadline: new Date(deadline).toISOString() }));
+    const request = metamask!.request.bind(metamask);
+    const now = vi.spyOn(Date, 'now');
+    metamask!.request = async (args) => {
+      if (args.method === 'eth_getBalance') {
+        now.mockReturnValue(deadline + 1);
+      }
+      return request(args);
+    };
+    try {
+      click(el, 'button.pay');
+      await settle(fixture);
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(metamask!.sent()).toEqual([]);
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('nothing was sent');
+  });
+
   it('mints 1,000 test mUSDT to the connected account', async () => {
     const { fixture, el } = await open();
 
