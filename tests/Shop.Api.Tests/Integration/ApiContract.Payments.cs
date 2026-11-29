@@ -173,6 +173,78 @@ public abstract partial class ApiContract
         Assert.Equal(5, (await anonymous.GetFromJsonAsync<ItemPageJson>("/api/items", Ct))!.Items.Single().Stock);
     }
 
+    // ---- Metrics on their own listener (spec 006 FR-003, FR-006) ----
+
+    [Fact]
+    public async Task MetricsAreOnlyOnTheirPortAndNameNoPath()
+    {
+        var port = FreePort();
+        var (app, pub, internalClient) = await KestrelAppAsync(metricsPort: port);
+        await using var _app = app;
+        using var _pub = pub;
+        using var _int = internalClient;
+        using var metrics = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        var store = app.Services.GetRequiredService<IShopStore>();
+        var shirt = (await store.CreateItemAsync(Guid.CreateVersion7(), new ItemDraft("Shirt", 5, 1100), DateTimeOffset.UtcNow, Ct)).Item!;
+        using var placedResponse = await CheckoutAsync(pub, TestAccounts.New(), new { itemId = shirt.Id, quantity = 1, unitPriceCents = 1100 });
+        var placed = (await placedResponse.Content.ReadFromJsonAsync<PublicOrderJson>(Ct))!;
+        await pub.GetFromJsonAsync<PublicOrderJson>($"/api/orders/{placed.Reference}", Ct);
+        using (var oddRequest = new HttpRequestMessage(new HttpMethod("XYZZY"), new Uri("/api/unknown-path-7", UriKind.Relative)))
+        using (var odd = await pub.SendAsync(oddRequest, Ct))
+        {
+            Assert.False(odd.IsSuccessStatusCode);
+        }
+
+        // The public and internal ports have no /metrics, with any spelling or a forged Host.
+        foreach (var client in new[] { pub, internalClient })
+        {
+            foreach (var path in new[] { "/metrics", "/METRICS", "/metrics/", "/metrics/x", "/%6Detrics" })
+            {
+                using var request = Internal(HttpMethod.Get, path);
+                request.Headers.Host = metrics.BaseAddress.Authority;
+                using var r = await client.SendAsync(request, Ct);
+                Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+            }
+        }
+
+        // The metrics port has nothing else.
+        foreach (var path in new[] { "/", "/api/shop", "/healthz", "/internal/chain", "/index.html" })
+        {
+            using var r = await metrics.SendAsync(Internal(HttpMethod.Get, path), Ct);
+            Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        }
+
+        using (var r = await metrics.PostAsync(new Uri("/metrics", UriKind.Relative), null, Ct))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+        }
+
+        using var response = await metrics.GetAsync(new Uri("/metrics", UriKind.Relative), Ct);
+        Assert.Equal("text/plain; version=0.0.4; charset=utf-8", response.Content.Headers.ContentType!.ToString());
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("shop_orders{state=\"waiting\"} 1\n", text, StringComparison.Ordinal);
+        Assert.Contains("shop_orders{state=\"paid\"} 0\n", text, StringComparison.Ordinal);
+        Assert.Contains("method=\"GET\",code=\"200\",endpoint=\"/api/orders/{reference}\"", text, StringComparison.Ordinal);
+        Assert.Contains("method=\"OTHER\"", text, StringComparison.Ordinal);
+        foreach (var leak in new[] { placed.Reference, "XYZZY", "unknown-path-7", InternalToken, placed.PayingAccount! })
+        {
+            Assert.DoesNotContain(leak, text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task WithoutAMetricsPortThereAreNoMetrics()
+    {
+        var (app, pub, internalClient) = await KestrelAppAsync();
+        await using var _app = app;
+        using var _pub = pub;
+        using var _int = internalClient;
+
+        using var r = await pub.GetAsync(new Uri("/metrics", UriKind.Relative), Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+
     // ---- Internal API on its own listener (Kestrel, real ports) ----
 
     private static int FreePort()
@@ -183,13 +255,15 @@ public abstract partial class ApiContract
     }
 
     /// <summary>An app on real Kestrel listeners: (public port, internal port).</summary>
-    private async Task<(ShopApp App, HttpClient Public, HttpClient Internal)> KestrelAppAsync(Action<IServiceCollection>? services = null)
+    private async Task<(ShopApp App, HttpClient Public, HttpClient Internal)> KestrelAppAsync(
+        Action<IServiceCollection>? services = null, int metricsPort = 0)
     {
         var (publicPort, internalPort) = (FreePort(), FreePort());
         var env = await FreshEnvAsync();
         env["INTERNAL_TOKEN"] = InternalToken;
         env["HTTP_PORTS"] = publicPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         env["INTERNAL_PORT"] = internalPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        env["METRICS_PORT"] = metricsPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var app = new ShopApp(env) { ReplaceServices = services };
         app.UseKestrel();
         app.StartServer();

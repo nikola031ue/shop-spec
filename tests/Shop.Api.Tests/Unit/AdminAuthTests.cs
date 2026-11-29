@@ -268,6 +268,7 @@ public sealed class AdminAuthTests
         public Task<ChainProgress?> GetChainProgressAsync(string address, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> IsKnownAddressAsync(string address, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> ExpireDueOrdersAsync(DateTimeOffset now, int limit, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ShopStatistics> GetStatisticsAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task<long> CountWaitingAsync(string address, CancellationToken ct) => throw new NotSupportedException();
         public Task<Page<Payment>> ListPaymentsAsync(bool unmatchedOnly, int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<DataProtectionKey>> GetDataProtectionKeysAsync(CancellationToken ct) => throw new NotSupportedException();

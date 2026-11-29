@@ -49,6 +49,7 @@ public sealed class RedisShopStore(ConfigurationOptions options) : IShopStore, I
     private static readonly string BumpSessionLua = Script("bump_session");
     private static readonly string RecordTransferLua = Script("record_transfer");
     private static readonly string ExpireOrderLua = Script("expire_order");
+    private static readonly string StatisticsLua = Script("statistics");
     private static readonly string AdvanceProgressLua = Script("advance_progress");
 
     private readonly SemaphoreSlim _connectLock = new(1, 1);
@@ -250,6 +251,13 @@ public sealed class RedisShopStore(ConfigurationOptions options) : IShopStore, I
     public async Task<int> ExpireDueOrdersAsync(DateTimeOffset now, int limit, CancellationToken ct) =>
         (int)await (await DbAsync()).ScriptEvaluateAsync(ExpireOrderLua, [Waiting, Items, Progress],
             [now.ToUnixTimeMilliseconds(), limit]);
+
+    public async Task<ShopStatistics> GetStatisticsAsync(CancellationToken ct)
+    {
+        var db = await DbAsync();
+        var s = (long[])(await db.ScriptEvaluateAsync(StatisticsLua, [Orders, Waiting, Payments, UnmatchedPayments]))!;
+        return new ShopStatistics(s[0], s[1], s[2], s[3]);
+    }
 
     public async Task<long> CountWaitingAsync(string address, CancellationToken ct) =>
         await (await DbAsync()).SetLengthAsync(WaitingAddressKey(address));
