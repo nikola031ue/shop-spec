@@ -49,6 +49,9 @@ public sealed class Settings
     /// <summary><c>INTERNAL_PORT</c>, default 8081: the internal API's own listener.</summary>
     public int InternalPort { get; init; } = DefaultInternalPort;
 
+    /// <summary><c>METRICS_PORT</c>: the metrics' own listener. Null (or 0): none (spec 006).</summary>
+    public int? MetricsPort { get; init; }
+
     /// <summary>
     /// The public port (<c>ASPNETCORE_HTTP_PORTS</c>, default 8080). Only used to listen explicitly
     /// next to the internal port; otherwise Kestrel's defaults apply.
@@ -157,6 +160,12 @@ public sealed class Settings
             problems.Add("INTERNAL_PORT must differ from the public port");
         }
 
+        var metricsPort = (int)Number("METRICS_PORT", 0, 0, 65535);
+        if (metricsPort != 0 && (metricsPort == publicPort || (internalToken is not null && metricsPort == internalPort)))
+        {
+            problems.Add("METRICS_PORT must differ from the other ports");
+        }
+
         if (problems.Count > 0)
         {
             throw new SettingsException("Invalid configuration: " + string.Join("; ", problems) + ".");
@@ -177,6 +186,7 @@ public sealed class Settings
             InternalToken = internalToken,
             InternalPort = internalPort,
             PublicPort = publicPort,
+            MetricsPort = metricsPort == 0 ? null : metricsPort,
         };
 
         string? Optional(string name) => get(name) is { } v && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;

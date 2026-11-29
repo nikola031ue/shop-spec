@@ -441,6 +441,20 @@ public sealed class PostgresShopStore(string connectionString) : IShopStore, IAs
         return expired;
     }
 
+    public async Task<ShopStatistics> GetStatisticsAsync(CancellationToken ct)
+    {
+        await using var cmd = _dataSource.CreateCommand("""
+            SELECT count(*) FILTER (WHERE status = 'PendingPayment'),
+                   count(*) FILTER (WHERE status = 'Paid'),
+                   count(*) FILTER (WHERE status = 'Expired'),
+                   pg_database_size(current_database())
+            FROM orders
+            """);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        return new ShopStatistics(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3));
+    }
+
     public async Task<long> CountWaitingAsync(string address, CancellationToken ct)
     {
         await using var conn = await _dataSource.OpenConnectionAsync(ct);

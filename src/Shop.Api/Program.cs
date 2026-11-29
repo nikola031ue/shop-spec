@@ -2,6 +2,7 @@
 using Shop.Api;
 using Shop.Api.Auth;
 using Shop.Api.Endpoints;
+using Shop.Api.Observability;
 using Shop.Api.Payments;
 using Shop.Api.Storage;
 using Shop.Api.Storage.Postgres;
@@ -22,7 +23,10 @@ builder.Services.AddHostedService<StoreInitializer>();
 builder.Services.AddSingleton<ExpiryJob>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ExpiryJob>());
 
-// Spec 005: a second listener for the operator's internal API, only when INTERNAL_TOKEN is set.
+builder.Services.AddSingleton<ShopMetrics>();
+
+// Listeners of their own: the operator's internal API with INTERNAL_TOKEN (spec 005), metrics with
+// METRICS_PORT (spec 006).
 builder.WebHost.ConfigureKestrel(InternalEndpoints.ConfigureListeners);
 builder.Services.AddProblemDetails();
 builder.Services.AddAdminAuth();
@@ -30,6 +34,10 @@ builder.Services.AddOrderRateLimit();
 builder.Services.AddTrustedProxies();
 
 var app = builder.Build();
+
+// First, so requests that fail later are measured too. The metrics listener serves only /metrics
+// (spec 006 FR-006), and no other listener does.
+app.UseShopMetrics();
 
 // The internal listener serves only /internal (spec 005 contracts/shop-internal-api.md).
 app.UseInternalListenerScope();

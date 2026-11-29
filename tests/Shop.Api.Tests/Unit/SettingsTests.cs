@@ -182,6 +182,8 @@ public sealed class SettingsTests
     [InlineData("EXPLORER_TX_URL", "http://insecure.example/tx/")]
     [InlineData("INTERNAL_TOKEN", "too-short")]
     [InlineData("INTERNAL_PORT", "70000")]
+    [InlineData("METRICS_PORT", "70000")]
+    [InlineData("METRICS_PORT", "abc")]
     public void InvalidPaymentSettingsNameTheVariableNotTheValue(string name, string value)
     {
         var env = Postgres();
@@ -191,6 +193,30 @@ public sealed class SettingsTests
 
         Assert.Contains(name, error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("0", null)]
+    [InlineData("8082", 8082)]
+    public void TheMetricsPortIsOptional(string? value, int? expected)
+    {
+        var env = Postgres();
+        env["METRICS_PORT"] = value;
+
+        Assert.Equal(expected, Load(env).MetricsPort);
+    }
+
+    [Theory]
+    [InlineData("8080")] // the public port
+    [InlineData("8081")] // the internal port
+    public void TheMetricsPortMustDifferFromTheOthers(string port)
+    {
+        var env = Postgres();
+        env["INTERNAL_TOKEN"] = new string('k', 44);
+        env["METRICS_PORT"] = port;
+
+        Assert.Contains("METRICS_PORT", Assert.Throws<SettingsException>(() => Load(env)).Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -33,5 +33,6 @@ COPY --from=api /app ./
 ENV ASPNETCORE_HTTP_PORTS=80
 USER $APP_UID
 # 80: the shop (Ingress). 8081: the operator's internal API, only with INTERNAL_TOKEN (spec 005).
-EXPOSE 80 8081
+# 8082: metrics, only with METRICS_PORT=8082 (spec 006).
+EXPOSE 80 8081 8082
 ENTRYPOINT ["dotnet", "Shop.Api.dll"]

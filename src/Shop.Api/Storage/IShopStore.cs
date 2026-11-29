@@ -69,6 +69,9 @@ public interface IShopStore
     /// </summary>
     Task<int> ExpireDueOrdersAsync(DateTimeOffset now, int limit, CancellationToken ct);
 
+    /// <summary>Orders by state and the database's size, for the metrics (spec 006 FR-003).</summary>
+    Task<ShopStatistics> GetStatisticsAsync(CancellationToken ct);
+
     /// <summary>Orders to this address still waiting for payment (D-1).</summary>
     Task<long> CountWaitingAsync(string address, CancellationToken ct);
 
@@ -156,3 +159,9 @@ public static class StoreErrors
         _ => IsUnavailable(ex.InnerException),
     };
 }
+
+/// <summary>
+/// Every order is in exactly one state, read at one moment. <see cref="DatabaseBytes"/>: PostgreSQL the
+/// database's size; Redis the append-only file's, or the memory used while it has none.
+/// </summary>
+public sealed record ShopStatistics(long Waiting, long Paid, long Expired, long DatabaseBytes);

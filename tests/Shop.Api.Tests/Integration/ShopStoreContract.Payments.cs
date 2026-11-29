@@ -40,6 +40,44 @@ public abstract partial class ShopStoreContract
     private async Task<Payment> OnlyPaymentAsync(bool unmatchedOnly = false) =>
         Assert.Single((await Store.ListPaymentsAsync(unmatchedOnly, 1, 20, Ct)).Items);
 
+    // ---- Metrics (spec 006 FR-003) ----
+
+    /// <summary>Counted on three instances: each order once, transfers that pay nothing not at all.</summary>
+    [Fact]
+    public async Task StatisticsCountEveryOrderOnceOnEveryInstance()
+    {
+        var shirt = await AddItemAsync("Shirt", 50, 1100);
+        var empty = await Store.GetStatisticsAsync(Ct);
+        Assert.Equal((0L, 0L, 0L), (empty.Waiting, empty.Paid, empty.Expired));
+
+        // One expires: placed first, alone, so nothing else is due.
+        await PlaceAsync(shirt);
+        await ProgressAsync(Deadline.AddMinutes(1));
+        Assert.Equal(1, await Store.ExpireDueOrdersAsync(Deadline.AddMinutes(2), 100, Ct));
+
+        for (var i = 0; i < 3; i++)
+        {
+            var paid = await PlaceAsync(shirt);
+            var transfer = Transfer(paid);
+            Assert.Equal(TransferOutcome.Paid, await Store.RecordTransferAsync(transfer, T0, Ct));
+            Assert.Equal(TransferOutcome.AlreadyRecorded, await Store.RecordTransferAsync(transfer, T0, Ct));
+            Assert.Equal(TransferOutcome.Unmatched, await Store.RecordTransferAsync(Transfer(paid), T0, Ct)); // paid twice
+        }
+
+        var waiting = await PlaceAsync(shirt);
+        await PlaceAsync(shirt);
+        Assert.Equal(TransferOutcome.Unmatched, await Store.RecordTransferAsync(Transfer(waiting, value: 1), T0, Ct)); // wrong amount
+        Assert.Equal(TransferOutcome.Unmatched, await Store.RecordTransferAsync(Transfer(waiting, from: TestAccounts.New()), T0, Ct));
+
+        foreach (var instance in new[] { Store, NewStore(), NewStore() })
+        {
+            var s = await instance.GetStatisticsAsync(Ct);
+            Assert.Equal((2L, 3L, 1L), (s.Waiting, s.Paid, s.Expired));
+            Assert.True(s.DatabaseBytes > 0);
+            Assert.Equal((await instance.ListOrdersAsync(1, 20, Ct)).Total, s.Waiting + s.Paid + s.Expired);
+        }
+    }
+
     // ---- Checkout (FR-002a, FR-005a) ----
 
     [Fact]

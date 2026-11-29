@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Shop.Api.Domain;
+using Shop.Api.Observability;
 using Shop.Api.Storage;
 
 namespace Shop.Api.Endpoints;
@@ -18,24 +19,35 @@ public static partial class InternalEndpoints
     private const string ConnectionMark = "shop.internal";
 
     /// <summary>
-    /// With an internal token: listen explicitly on the public port and on the internal port, whose
-    /// connections are marked. Without one: Kestrel's defaults, no internal listener.
+    /// With an internal token or a metrics port: listen explicitly on the public port and on those
+    /// ports, whose connections are marked. With neither: Kestrel's defaults, one listener.
     /// </summary>
     public static void ConfigureListeners(KestrelServerOptions options)
     {
         var settings = options.ApplicationServices.GetRequiredService<Settings>();
-        if (settings.InternalToken is null)
+        if (settings.InternalToken is null && settings.MetricsPort is null)
         {
             return;
         }
 
         options.ListenAnyIP(settings.PublicPort);
-        options.ListenAnyIP(settings.InternalPort, listen => listen.Use(next => connection =>
+        if (settings.InternalToken is not null)
         {
-            connection.Items[ConnectionMark] = true;
+            ListenMarked(options, settings.InternalPort, ConnectionMark);
+        }
+
+        if (settings.MetricsPort is { } metrics)
+        {
+            ListenMarked(options, metrics, MetricsListener.ConnectionMark);
+        }
+    }
+
+    private static void ListenMarked(KestrelServerOptions options, int port, string mark) =>
+        options.ListenAnyIP(port, listen => listen.Use(next => connection =>
+        {
+            connection.Items[mark] = true;
             return next(connection);
         }));
-    }
 
     public static bool IsInternalConnection(HttpContext context) =>
         context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(ConnectionMark) == true;
