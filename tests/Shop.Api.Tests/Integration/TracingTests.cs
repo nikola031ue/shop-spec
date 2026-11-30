@@ -163,15 +163,22 @@ public abstract class TracingContract
                 Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
             }
 
-            // The second one is refused: its name is taken. PostgreSQL answers it with an exception.
-            foreach (var expected in new[] { HttpStatusCode.Created, HttpStatusCode.Conflict })
+            foreach (var name in new[] { "-item", "-other" })
             {
                 using var create = await admin.SendAsync(
-                    HttpMethod.Post, "/api/admin/items", new { name = Secret + "-item", stock = 5, price = "15.00" });
-                Assert.Equal(expected, create.StatusCode);
+                    HttpMethod.Post, "/api/admin/items", new { name = Secret + name, stock = 5, price = "15.00" });
+                Assert.Equal(HttpStatusCode.Created, create.StatusCode);
             }
 
-            var item = (await admin.GetJsonAsync<ItemPageJson>("/api/admin/items")).Items.Single();
+            // A name that is taken: PostgreSQL answers with an exception.
+            var items = (await admin.GetJsonAsync<ItemPageJson>("/api/admin/items")).Items;
+            var item = items.Single(i => i.Name == Secret + "-item");
+            using (var rename = await admin.SendAsync(HttpMethod.Put, $"/api/admin/items/{items.Single(i => i != item).Id}",
+                new { name = Secret + "-item", stock = 5, price = "15.00" }))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, rename.StatusCode);
+            }
+
             var account = TestAccounts.New();
             using var client = app.CreateClient();
             string reference;
@@ -415,6 +422,7 @@ public sealed class LogWiringTests(PostgresContainer db) : IClassFixture<Postgre
         var env = ShopApp.BaseEnv();
         env["DATABASE_URL"] = await db.CreateDatabaseAsync("logs_" + Guid.NewGuid().ToString("N"));
         env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:1";
+        env["Logging:LogLevel:Microsoft.AspNetCore"] = "Information";
         var seen = new TraceSink();
         List<Activity> spans = [];
         await using var app = new ShopApp(env)
