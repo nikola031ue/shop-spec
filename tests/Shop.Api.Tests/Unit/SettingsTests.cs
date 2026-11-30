@@ -208,6 +208,37 @@ public sealed class SettingsTests
     }
 
     [Theory]
+    [InlineData(null, null)]
+    [InlineData(" ", null)]
+    [InlineData("http://tempo.monitoring:4318", "http://tempo.monitoring:4318/v1/traces")]
+    [InlineData("https://tempo.monitoring/x/", "https://tempo.monitoring/x/v1/traces")]
+    public void TheTraceEndpointIsOptional(string? value, string? expected)
+    {
+        var env = Postgres();
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = value;
+
+        Load(env);
+        Assert.True(Settings.TryTraceEndpoint(k => env.GetValueOrDefault(k), out var endpoint));
+        Assert.Equal(expected, endpoint?.ToString());
+    }
+
+    [Theory]
+    [InlineData("tempo:4318")]
+    [InlineData("ftp://tempo:4318")]
+    [InlineData("http://u:hidden@tempo:4318")]
+    [InlineData("http://tempo:4318?key=hidden")]
+    public void AWrongTraceEndpointStopsTheStartWithoutItsValue(string value)
+    {
+        var env = Postgres();
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = value;
+
+        var error = Assert.Throws<SettingsException>(() => Load(env));
+
+        Assert.Contains("OTEL_EXPORTER_OTLP_ENDPOINT", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("tempo", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("8080")] // the public port
     [InlineData("8081")] // the internal port
     public void TheMetricsPortMustDifferFromTheOthers(string port)

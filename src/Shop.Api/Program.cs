@@ -17,13 +17,15 @@ builder.Services.AddSingleton<IShopStore>(sp =>
     var settings = sp.GetRequiredService<Settings>();
     return settings.PostgresConnectionString is { } postgres
         ? new PostgresShopStore(postgres)
-        : new RedisShopStore(settings.Redis!);
+        : new RedisShopStore(settings.Redis!, sp.TraceRedis);
 });
 builder.Services.AddHostedService<StoreInitializer>();
 builder.Services.AddSingleton<ExpiryJob>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ExpiryJob>());
 
 builder.Services.AddSingleton<ShopMetrics>();
+builder.Services.AddTracing(builder.Configuration);
+builder.Logging.AddLineConsole();
 
 // Listeners of their own: the operator's internal API with INTERNAL_TOKEN (spec 005), metrics with
 // METRICS_PORT (spec 006).
