@@ -36,6 +36,8 @@ appear in responses or logs.
 | `ORDER_PAYMENT_MINUTES` | – | Payment window of an order; default 30 (1–1440) |
 | `INTERNAL_TOKEN` | – | Bearer token of the internal API, at least 32 characters (operator Secret `<shop>-internal`, key `token`). Unset: no internal API |
 | `INTERNAL_PORT` | – | Port of the internal API; default 8081; must differ from the public port |
+| `METRICS_PORT` | – | Port of the metrics (`/metrics`, for Prometheus only). Unset: none |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | – | Where traces go (OTLP over HTTP), e.g. `http://tempo.monitoring:4318`. Unset: no traces. Only an allow-list of attributes is sent, never a path, query, header, body or database value |
 
 Missing or invalid settings stop the start with a message that names the variable, never its
 value. Until the database answers, the app does not open port 80, so the operator's readiness
