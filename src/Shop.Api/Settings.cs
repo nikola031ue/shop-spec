@@ -166,6 +166,11 @@ public sealed class Settings
             problems.Add("METRICS_PORT must differ from the other ports");
         }
 
+        if (!TryTraceEndpoint(get, out _))
+        {
+            problems.Add("OTEL_EXPORTER_OTLP_ENDPOINT is not an http(s) URL without credentials");
+        }
+
         if (problems.Count > 0)
         {
             throw new SettingsException("Invalid configuration: " + string.Join("; ", problems) + ".");
@@ -209,6 +214,25 @@ public sealed class Settings
 
             return n;
         }
+    }
+
+    /// <summary><c>OTEL_EXPORTER_OTLP_ENDPOINT</c>: where traces go. Unset: null, no traces. False: not usable.</summary>
+    internal static bool TryTraceEndpoint(Func<string, string?> get, out Uri? endpoint)
+    {
+        endpoint = null;
+        if (get("OTEL_EXPORTER_OTLP_ENDPOINT")?.Trim() is not { Length: > 0 } text)
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
+            || uri.UserInfo.Length > 0 || uri.Query.Length > 0)
+        {
+            return false;
+        }
+
+        endpoint = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/v1/traces");
+        return true;
     }
 
     /// <summary>Converts a CNPG <c>uri</c> (<c>postgresql://user:pw@host:5432/db</c>) for Npgsql.</summary>

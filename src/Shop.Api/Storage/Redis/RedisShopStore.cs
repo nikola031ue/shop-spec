@@ -18,7 +18,9 @@ namespace Shop.Api.Storage.Redis;
 /// <c>shop:payment:{tx}:{log}</c> with sorted sets <c>shop:payments</c>/<c>shop:payments-unmatched</c>;
 /// chain progress is hash <c>shop:chain-progress</c> (address → "block|ms").
 /// </summary>
-public sealed class RedisShopStore(ConfigurationOptions options) : IShopStore, IAsyncDisposable
+/// <param name="options">The connection.</param>
+/// <param name="onConnected">Called once with the connection, before its first command (traces).</param>
+public sealed class RedisShopStore(ConfigurationOptions options, Action<IConnectionMultiplexer>? onConnected = null) : IShopStore, IAsyncDisposable
 {
     private const int SchemaVersion = 2;
 
@@ -409,7 +411,12 @@ public sealed class RedisShopStore(ConfigurationOptions options) : IShopStore, I
             try
             {
                 // abortConnect=false: returns while Redis is down and reconnects in the background.
-                _connection ??= await ConnectionMultiplexer.ConnectAsync(options);
+                if (_connection is null)
+                {
+                    var connection = await ConnectionMultiplexer.ConnectAsync(options);
+                    onConnected?.Invoke(connection);
+                    _connection = connection;
+                }
             }
             finally
             {
