@@ -12,7 +12,7 @@ The ShopHub shop application (Requirements 2.1–2.3): one web app per shop, dep
 
 Specification, plan and contracts: `shophub-specs/specs/003-shop-app` (HTTP API:
 `contracts/http-api.md`, data model: `data-model.md`). Payments: `specs/005-crypto-payments`
-(`contracts/shop-api.md`, `contracts/shop-internal-api.md`).
+(`contracts/shop-api.md`, `contracts/shop-internal-api.md`). Observability: `specs/006-observability`.
 
 ## Settings
 
@@ -42,6 +42,22 @@ appear in responses or logs.
 Missing or invalid settings stop the start with a message that names the variable, never its
 value. Until the database answers, the app does not open port 80, so the operator's readiness
 probe waits.
+
+## Observability
+
+- **Metrics** (since 0.4.0): `GET /metrics` on `METRICS_PORT`, a listener that serves nothing else; `/metrics`
+  on the public port is a 404. `shop_orders{state}` (`waiting`, `paid`, `expired`) and `shop_database_bytes` are read
+  from the database, so every copy reports the same: use `max`, not `sum`. A number that can't be read
+  is left out, never 0. `http_request_duration_seconds` has the route template as label, never the path.
+- **Logs** (since 0.5.0): one line per entry on stdout, with `trace=<id>` while a request is traced. Line breaks
+  in texts are escaped.
+- **Traces** (since 0.5.0): one per answered request, with its database calls; none for health checks and
+  scrapes. The allow-list is `AllowedOnly` in `Observability/Tracing.cs`; add an attribute there only
+  if it can't hold anything a client typed. A trace id sent through the entry point is ignored. An
+  unreachable collector doesn't slow requests; those traces are lost.
+
+Known limits: an ordinary request writes no log entry, so its trace is found by time and shop. The
+operator's reports (`POST /internal/chain`) are traced too and are most of the traces of a quiet shop.
 
 ## Payments
 
