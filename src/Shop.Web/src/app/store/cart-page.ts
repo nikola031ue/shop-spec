@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { formatCents, problemMessage } from '../shared/api';
+import { Address } from '../shared/address';
 import { sameAddress } from '../shared/eip1193';
 import { Cart } from './cart';
 import { correctCart, orderProblems } from './problems';
@@ -11,7 +12,7 @@ import { Wallet, walletMessage } from './wallet';
 /** Cart with quantities, removal and checkout; server-side changes are shown for confirmation. */
 @Component({
   selector: 'app-cart-page',
-  imports: [RouterLink],
+  imports: [Address, RouterLink],
   template: `
     <section class="card">
       <h2>Cart</h2>
@@ -37,6 +38,7 @@ import { Wallet, walletMessage } from './wallet';
       @if (cart.lines().length === 0) {
         <p>Your cart is empty. <a routerLink="/">Browse items</a></p>
       } @else {
+        <div class="table-wrap">
         <table>
           <thead>
             <tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Total</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr>
@@ -52,7 +54,7 @@ import { Wallet, walletMessage } from './wallet';
                          [value]="line.quantity" (change)="setQuantity(line.itemId, $event)" />
                 </td>
                 <td>{{ price(line.unitPriceCents * line.quantity) }}</td>
-                <td><button type="button" class="danger" (click)="cart.remove(line.itemId)">Remove</button></td>
+                <td><button type="button" class="danger btn-sm" (click)="cart.remove(line.itemId)">Remove</button></td>
               </tr>
             }
           </tbody>
@@ -60,14 +62,19 @@ import { Wallet, walletMessage } from './wallet';
             <tr><th scope="row" colspan="3">Total</th><td colspan="2"><strong>{{ price(cart.totalCents()) }} mUSDT</strong></td></tr>
           </tfoot>
         </table>
+        </div>
         @if (wallet.account(); as account) {
-          <p class="muted">Paying account: <span class="mono">{{ account }}</span></p>
-          <button type="button" class="checkout" [disabled]="busy()" (click)="checkout()">
-            {{ changes().length > 0 ? 'Confirm and place order' : 'Place order' }}
-          </button>
+          <p class="muted">Paying account: <app-address [value]="account" [full]="true" /></p>
+          <div class="actions">
+            <button type="button" class="checkout" [disabled]="busy()" (click)="checkout()">
+              {{ changes().length > 0 ? 'Confirm and place order' : 'Place order' }}
+            </button>
+          </div>
         } @else {
           <p class="muted">You pay in mUSDT on Sepolia with MetaMask. Connect the account that will pay.</p>
-          <button type="button" class="checkout" [disabled]="busy()" (click)="connect()">Connect MetaMask</button>
+          <div class="actions">
+            <button type="button" class="checkout" [disabled]="busy()" (click)="connect()">Connect MetaMask</button>
+          </div>
         }
       }
     </section>

@@ -18,7 +18,9 @@ import { AdminApi } from './admin-api';
         @if (error()) {
           <p class="error" role="alert">{{ error() }}</p>
         }
-        <button type="submit" [disabled]="busy() || !password">Sign in</button>
+        <div class="actions">
+          <button type="submit" [disabled]="busy() || !password">Sign in</button>
+        </div>
       </form>
     </section>
   `,

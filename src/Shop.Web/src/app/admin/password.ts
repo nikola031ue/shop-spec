@@ -26,7 +26,9 @@ export const MIN_PASSWORD_LENGTH = 12;
 
         @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
         @if (done()) { <p class="success" role="status">Password changed.</p> }
-        <button type="submit" [disabled]="busy()">Change password</button>
+        <div class="actions">
+          <button type="submit" [disabled]="busy()">Change password</button>
+        </div>
       </form>
     </section>
   `,
