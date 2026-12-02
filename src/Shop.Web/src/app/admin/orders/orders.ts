@@ -1,4 +1,5 @@
 import { DatePipe } from '@angular/common';
+import { Address } from '../../shared/address';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { formatCents, problemMessage } from '../../shared/api';
 import { formatBaseUnits } from '../../shared/eip1193';
@@ -10,12 +11,13 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
  */
 @Component({
   selector: 'app-admin-orders',
-  imports: [DatePipe],
+  imports: [Address, DatePipe],
   template: `
     <section class="card">
       <h2>Orders</h2>
       @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
 
+      <div class="table-wrap">
       <table class="orders">
         <thead>
           <tr>
@@ -29,7 +31,7 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
               <td class="mono">{{ order.reference }}</td>
               <td>{{ order.createdAt | date: 'yyyy-MM-dd HH:mm' }}</td>
               <td class="status">
-                {{ statusLabel(order.status) }}
+                <span class="badge status-{{ order.status }}">{{ statusLabel(order.status) }}</span>
                 @if (order.payment) {
                   <a [href]="order.payment.explorerUrl" target="_blank" rel="noopener noreferrer"
                      [title]="'Paid ' + (order.payment.paidAt | date: 'yyyy-MM-dd HH:mm:ss')">transaction</a>
@@ -37,7 +39,7 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
               </td>
               <td>{{ price(order.totalCents) }}</td>
               <td>
-                <button type="button" class="secondary" [attr.aria-expanded]="isOpen(order)"
+                <button type="button" class="secondary btn-sm" [attr.aria-expanded]="isOpen(order)"
                         [attr.aria-controls]="'lines-' + order.reference" (click)="toggle(order)">
                   {{ isOpen(order) ? 'Hide' : 'Show' }} {{ order.lines.length }} line{{ order.lines.length === 1 ? '' : 's' }}
                 </button>
@@ -61,7 +63,7 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
                       }
                     </tbody>
                   </table>
-                  <p class="muted">Pay to {{ order.walletAddress }}@if (order.payingAccount) { from {{ order.payingAccount }}}
+                  <p class="muted">Pay to <app-address [value]="order.walletAddress" />@if (order.payingAccount) { from <app-address [value]="order.payingAccount" />}
                     @if (order.payment) { — paid {{ order.payment.paidAt | date: 'yyyy-MM-dd HH:mm:ss' }} } @else if (order.status === 'PendingPayment') { — due by {{ order.deadline | date: 'yyyy-MM-dd HH:mm' }} }</p>
                 </td>
               </tr>
@@ -71,10 +73,12 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
           }
         </tbody>
       </table>
+      </div>
 
       @if ((unmatched()?.payments ?? []).length > 0) {
         <h3>Payments not matched</h3>
         <p class="muted">Transfers to the shop's address that paid no order. The platform can't refund them; settle them with the buyer.</p>
+        <div class="table-wrap">
         <table class="unmatched">
           <thead>
             <tr><th scope="col">Time</th><th scope="col">From</th><th scope="col">Amount (mUSDT)</th><th scope="col">Why</th><th scope="col">Transaction</th></tr>
@@ -83,7 +87,7 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
             @for (p of unmatched()!.payments; track p.tx + p.logIndex) {
               <tr>
                 <td>{{ p.blockTime | date: 'yyyy-MM-dd HH:mm' }}</td>
-                <td class="mono">{{ p.from }}</td>
+                <td><app-address [value]="p.from" /></td>
                 <td>{{ units(p.valueBaseUnits) }}</td>
                 <td>{{ reasonLabel(p.reason) }}</td>
                 <td><a [href]="p.explorerUrl" target="_blank" rel="noopener noreferrer">view</a></td>
@@ -91,6 +95,7 @@ import { AdminApi, Order, OrderPage, PaymentPage } from '../admin-api';
             }
           </tbody>
         </table>
+        </div>
       }
 
       @if (pages() > 1) {

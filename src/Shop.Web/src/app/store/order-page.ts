@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { formatCents, problemMessage } from '../shared/api';
+import { Address } from '../shared/address';
 import { formatBaseUnits, sameAddress } from '../shared/eip1193';
 import { PublicOrder, ShopApi } from './shop-api';
 import { Wallet, walletMessage } from './wallet';
@@ -19,7 +20,7 @@ export const POLL_MS = 5000;
  */
 @Component({
   selector: 'app-order-page',
-  imports: [DatePipe, RouterLink],
+  imports: [Address, DatePipe, RouterLink],
   template: `
     <section class="card narrow">
       <h2>Order <span class="mono">{{ reference() }}</span></h2>
@@ -29,9 +30,10 @@ export const POLL_MS = 5000;
       @if (order(); as o) {
         <dl class="facts">
           <dt>Total</dt><dd><strong>{{ amount(o) }} mUSDT</strong></dd>
-          <dt>Pay to</dt><dd class="mono">{{ o.walletAddress }}</dd>
-          <dt>From account</dt><dd class="mono">{{ o.payingAccount ?? 'not set (order placed before payments)' }}</dd>
-          <dt>Status</dt><dd class="status">{{ statusText() }}</dd>
+          <dt>Pay to</dt><dd><app-address [value]="o.walletAddress" [full]="true" /></dd>
+          <dt>From account</dt>
+          <dd>@if (o.payingAccount) { <app-address [value]="o.payingAccount" [full]="true" /> } @else { <span class="muted">not set (order placed before payments)</span> }</dd>
+          <dt>Status</dt><dd class="status"><span class="badge status-{{ o.status }}">{{ statusText() }}</span></dd>
         </dl>
 
         @switch (o.status) {
@@ -49,8 +51,10 @@ export const POLL_MS = 5000;
                 @if (explorer()) { <a [href]="explorer() + tx" target="_blank" rel="noopener noreferrer">View the transaction</a> }
               </p>
             } @else if (o.payingAccount && !overdue()) {
-              <button type="button" class="pay" [disabled]="busy()" (click)="pay()">Pay with MetaMask</button>
-              <button type="button" class="secondary mint" [disabled]="busy()" (click)="mint()">Get test mUSDT</button>
+              <div class="actions">
+                <button type="button" class="pay" [disabled]="busy()" (click)="pay()">Pay with MetaMask</button>
+                <button type="button" class="secondary mint" [disabled]="busy()" (click)="mint()">Get test mUSDT</button>
+              </div>
               <p class="muted">Only gas is paid in Sepolia ETH; the price is paid in mUSDT.</p>
             }
           }

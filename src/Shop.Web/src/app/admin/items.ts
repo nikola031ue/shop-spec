@@ -44,6 +44,7 @@ import { AdminApi, Item, ItemInput, ItemPage } from './admin-api';
 
       @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
 
+      <div class="table-wrap">
       <table>
         <thead>
           <tr><th scope="col">Name</th><th scope="col">Stock</th><th scope="col">Price</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
@@ -55,8 +56,8 @@ import { AdminApi, Item, ItemInput, ItemPage } from './admin-api';
               <td>{{ item.stock }}@if (!item.available) { <span class="tag">unavailable</span> }</td>
               <td>{{ price(item.priceCents) }}</td>
               <td class="row-actions">
-                <button type="button" class="secondary" (click)="startEdit(item)">Edit</button>
-                <button type="button" class="danger" (click)="remove(item)">Delete</button>
+                <button type="button" class="secondary btn-sm" (click)="startEdit(item)">Edit</button>
+                <button type="button" class="danger btn-sm" (click)="remove(item)">Delete</button>
               </td>
             </tr>
           } @empty {
@@ -64,6 +65,7 @@ import { AdminApi, Item, ItemInput, ItemPage } from './admin-api';
           }
         </tbody>
       </table>
+      </div>
 
       @if (pages() > 1) {
         <div class="pager">
