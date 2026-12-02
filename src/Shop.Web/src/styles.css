@@ -33,7 +33,8 @@
   --btn-pad-x: 0.9rem;
   --btn-pad-y-sm: 0.2rem;
   --btn-pad-x-sm: 0.55rem;
-  --btn-gap: var(--space-2);
+  --btn-gap: var(--space-2);       /* the one gap between controls on a row */
+  --control-height: 2.375rem;      /* buttons, inputs and selects share one height, so a row of them lines up */
 
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--color-text);
@@ -50,12 +51,12 @@ a { color: var(--color-primary); }
 .narrow { max-width: 24rem; }
 
 form label { display: block; margin: var(--space-3) 0 var(--space-1); font-weight: 600; }
-input, select { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm); width: 100%; box-sizing: border-box; background: var(--surface-card); color: var(--color-text); }
+input, select { font: inherit; line-height: 1.25; min-height: var(--control-height); padding: var(--btn-pad-y) 0.6rem; border: 1px solid var(--color-line); border-radius: var(--radius-sm); width: 100%; box-sizing: border-box; background: var(--surface-card); color: var(--color-text); }
 
 /* Buttons: one scale (default, .btn-sm) and four kinds (primary, .secondary, .danger, .link). Spacing between buttons comes only
    from .actions; a button never carries its own margin. */
 button {
-  font: inherit; line-height: 1.25; margin: 0;
+  font: inherit; line-height: 1.25; margin: 0; min-height: var(--control-height); box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   padding: var(--btn-pad-y) var(--btn-pad-x); border-radius: var(--radius-sm);
   border: 1px solid var(--color-primary); background: var(--color-primary); color: var(--color-on-primary); cursor: pointer;
@@ -67,9 +68,9 @@ button.secondary { background: var(--surface-card); color: var(--color-primary);
 button.secondary:hover:not(:disabled) { background: var(--surface-sunken); color: var(--color-primary-strong); }
 button.danger { background: var(--surface-card); color: var(--color-danger); border-color: var(--color-danger); }
 button.danger:hover:not(:disabled) { background: var(--color-danger-surface); border-color: var(--color-danger); }
-button.link { background: none; border: none; color: var(--color-primary); padding: 0; }
+button.link { background: none; border: none; color: var(--color-primary); padding: 0; min-height: 0; }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
-button.btn-sm { padding: var(--btn-pad-y-sm) var(--btn-pad-x-sm); font-size: 0.85rem; }
+button.btn-sm { padding: var(--btn-pad-y-sm) var(--btn-pad-x-sm); font-size: 0.85rem; min-height: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--btn-gap); align-items: center; }
 form > .actions { margin-top: var(--space-4); }
 
@@ -103,7 +104,7 @@ table { width: 100%; border-collapse: collapse; margin-top: var(--space-4); }
 th, td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--color-line); }
 tr.unavailable td { color: var(--color-muted); }
 .row-actions { display: flex; gap: var(--btn-gap); justify-content: flex-end; }
-.pager { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; justify-content: center; margin-top: var(--space-4); }
+.pager { display: flex; flex-wrap: wrap; gap: var(--btn-gap); align-items: center; justify-content: center; margin-top: var(--space-4); }
 
 /* Header */
 .site-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
@@ -115,7 +116,7 @@ tr.unavailable td { color: var(--color-muted); }
 .admin-nav a { color: var(--color-text); text-decoration: none; }
 .admin-nav a.active { font-weight: 700; text-decoration: underline; }
 .admin-nav .link { margin-left: auto; }
-.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--btn-gap); align-items: center; }
 .toolbar h2 { margin: 0 auto 0 0; }
 .search { display: flex; gap: var(--btn-gap); }
 .item-form { border: 1px solid var(--color-line); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-4) var(--space-4); margin: var(--space-4) 0; max-width: 28rem; }
