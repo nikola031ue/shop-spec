@@ -133,6 +133,20 @@ tr.lines table { margin-top: 0; }
 .qty { width: 5rem; }
 .reference { font-family: ui-monospace, monospace; font-size: 1.5rem; letter-spacing: 0.1em; overflow-wrap: anywhere; }
 
+/* Cart on narrow screens: each line stacks into label/value rows, so Remove stays visible without scrolling sideways.
+   The column headers stay in the page for screen readers. */
+@media (max-width: 30rem) {
+  table.cart thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.cart, table.cart tbody, table.cart tfoot, table.cart tr, table.cart td, table.cart th { display: block; }
+  table.cart tbody tr { padding: var(--space-2) 0; border-bottom: 1px solid var(--color-line); }
+  table.cart td, table.cart th { border: 0; padding: var(--space-1) 0; }
+  table.cart td:first-child { font-weight: 600; overflow-wrap: anywhere; }
+  table.cart td[data-label] { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+  table.cart td[data-label]::before { content: attr(data-label); color: var(--color-muted); }
+  table.cart td.remove { padding-top: var(--space-2); }
+  table.cart tfoot tr { display: flex; justify-content: space-between; align-items: center; padding: var(--space-2) 0; }
+}
+
 /* Order status badges */
 .badge.status-Paid { color: var(--color-success); background: var(--color-success-surface); }
 .badge.status-PendingPayment { color: var(--color-warning); background: var(--color-warning-surface); }
