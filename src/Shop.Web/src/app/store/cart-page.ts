@@ -39,7 +39,7 @@ import { Wallet, walletMessage } from './wallet';
         <p>Your cart is empty. <a routerLink="/">Browse items</a></p>
       } @else {
         <div class="table-wrap">
-        <table>
+        <table class="cart">
           <thead>
             <tr><th scope="col">Item</th><th scope="col">Price</th><th scope="col">Quantity</th><th scope="col">Total</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr>
           </thead>
@@ -47,14 +47,14 @@ import { Wallet, walletMessage } from './wallet';
             @for (line of cart.lines(); track line.itemId) {
               <tr>
                 <td>{{ line.name }}</td>
-                <td>{{ price(line.unitPriceCents) }}</td>
-                <td>
+                <td data-label="Price">{{ price(line.unitPriceCents) }}</td>
+                <td data-label="Quantity">
                   <label class="visually-hidden" [for]="'qty-' + line.itemId">Quantity of {{ line.name }}</label>
                   <input class="qty" type="number" min="1" [max]="line.stock" step="1" [id]="'qty-' + line.itemId"
                          [value]="line.quantity" (change)="setQuantity(line.itemId, $event)" />
                 </td>
-                <td>{{ price(line.unitPriceCents * line.quantity) }}</td>
-                <td><button type="button" class="danger btn-sm" (click)="cart.remove(line.itemId)">Remove</button></td>
+                <td data-label="Total">{{ price(line.unitPriceCents * line.quantity) }}</td>
+                <td class="remove"><button type="button" class="danger btn-sm" (click)="cart.remove(line.itemId)">Remove</button></td>
               </tr>
             }
           </tbody>
