@@ -194,6 +194,24 @@ src/Shop.Web/        Angular app: store/ (storefront, cart, order page, MetaMask
 tests/Shop.Api.Tests/ unit + Testcontainers integration tests
 ```
 
+## CI
+
+`.github/workflows/ci.yaml`:
+
+| Job | When | What | Limit |
+|-----|------|------|-------|
+| `lint` | PR, push to `main` | linters | 10 min |
+| `test` | PR, push to `main` | unit and integration tests | 10 min |
+| `image` | PR | builds the image exactly as `release` does, without pushing (spec 007) | 15 min |
+| `workflows` | every run | shared workflow check (`workflows / check`) | 10 min |
+| `release` | tag `vX.Y.Z` on `main` | after `lint` and `test`, pushes `ghcr.io/nikola031ue/shop:X.Y.Z` | 15 min |
+
+Required on `main`: `lint`, `test`, `image`, `title / check`, `workflows / check`. Every PR also runs two shared checks from helm-charts-spec, pinned to a tag commit (`@<sha> # vX.Y.Z`):
+`title / check` (the PR title must be a Conventional Commit; squash merges land with the PR title) and `workflows / check`
+(actionlint, GitHub-hosted runners only, `GITHUB_TOKEN` as the only secret, every action pinned to a commit). Every job has a time
+limit. Dependabot proposes action updates once a month in one PR (`.github/dependabot.yml`). The full contract is
+`shophub-specs/specs/007-ci/contracts/ci.md`.
+
 ## Releases
 
 Images are published to `ghcr.io/nikola031ue/shop:X.Y.Z` by the `release` CI job when a `vX.Y.Z`
